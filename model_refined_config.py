@@ -19,6 +19,7 @@ VARIANTS = {
     "rmsnorm": Refinements(rms_norm=True),
     "swiglu": Refinements(swiglu=True),
     "rope": Refinements(rope=True),
+    "combined": Refinements(pre_norm=True, rope=True),
 }
 
 
