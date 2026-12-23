@@ -3,6 +3,7 @@ import math
 
 import torch
 from torch import nn
+from torch.nn import functional as F
 
 from model import (CausalSelfAttention, MLP, causal_lm_loss, generate, get_batch,
                    select_next_token, train_step)
@@ -15,6 +16,21 @@ def normalization(config):
     return norm(config.n_embd, eps=1e-5)
 
 
+class SwiGLU(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        d = config.n_embd
+        # Match 2 * d * (4d) with 3 * d * hidden, rounded to a multiple of 8.
+        hidden = 8 * (d // 3)
+        self.gate_value = nn.Linear(d, 2 * hidden)
+        self.c_proj = nn.Linear(hidden, d)
+        self.dropout = nn.Dropout(config.dropout)
+
+    def forward(self, x):
+        gate, value = self.gate_value(x).chunk(2, dim=-1)
+        return self.dropout(self.c_proj(F.silu(gate) * value))
+
+
 class Block(nn.Module):
     def __init__(self, config):
         super().__init__()
@@ -22,7 +38,7 @@ class Block(nn.Module):
         self.ln_1 = normalization(config)
         self.attn = CausalSelfAttention(config)
         self.ln_2 = normalization(config)
-        self.mlp = MLP(config)
+        self.mlp = SwiGLU(config) if config.changes.swiglu else MLP(config)
 
     def forward(self, x):
         if self.pre_norm:
