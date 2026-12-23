@@ -9,13 +9,19 @@ from model import (CausalSelfAttention, MLP, causal_lm_loss, generate, get_batch
 from model_refined_config import GPTConfig
 
 
+def normalization(config):
+    # Both norms use the same epsilon. RMSNorm has a scale and no bias.
+    norm = nn.RMSNorm if config.changes.rms_norm else nn.LayerNorm
+    return norm(config.n_embd, eps=1e-5)
+
+
 class Block(nn.Module):
     def __init__(self, config):
         super().__init__()
         self.pre_norm = config.changes.pre_norm
-        self.ln_1 = nn.LayerNorm(config.n_embd, eps=1e-5)
+        self.ln_1 = normalization(config)
         self.attn = CausalSelfAttention(config)
-        self.ln_2 = nn.LayerNorm(config.n_embd, eps=1e-5)
+        self.ln_2 = normalization(config)
         self.mlp = MLP(config)
 
     def forward(self, x):
@@ -36,7 +42,7 @@ class GPT(nn.Module):
         self.drop = nn.Dropout(config.dropout)
         self.blocks = nn.ModuleList([Block(config) for _ in range(config.n_layer)])
         # In a pre-norm stack the last residual sum still needs normalization.
-        self.ln_f = nn.LayerNorm(config.n_embd, eps=1e-5) if config.changes.pre_norm else nn.Identity()
+        self.ln_f = normalization(config) if config.changes.pre_norm else nn.Identity()
         self.lm_head = nn.Linear(config.n_embd, config.vocab_size, bias=False)
         self.apply(self._init_weights)
         self.lm_head.weight = self.wte.weight

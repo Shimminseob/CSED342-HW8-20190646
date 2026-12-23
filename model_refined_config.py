@@ -8,11 +8,13 @@ from model_config import GPTConfig as BaselineConfig
 @dataclass(frozen=True)
 class Refinements:
     pre_norm: bool = False
+    rms_norm: bool = False
 
 
 VARIANTS = {
     "control": Refinements(),
     "prenorm": Refinements(pre_norm=True),
+    "rmsnorm": Refinements(rms_norm=True),
 }
 
 
