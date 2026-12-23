@@ -24,7 +24,7 @@ VARIANTS = {
 
 
 def _training_variant():
-    return os.environ.get("HW8_VARIANT", "prenorm")
+    return os.environ.get("HW8_VARIANT", "combined")
 
 
 @dataclass(frozen=True)
