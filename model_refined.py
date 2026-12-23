@@ -31,12 +31,41 @@ class SwiGLU(nn.Module):
         return self.dropout(self.c_proj(F.silu(gate) * value))
 
 
+class RotaryAttention(CausalSelfAttention):
+    """Rotate adjacent query/key coordinates. Values keep their original basis."""
+    def __init__(self, config):
+        super().__init__(config)
+        if self.head_dim % 2:
+            raise ValueError("RoPE requires an even head dimension")
+        exponents = torch.arange(0, self.head_dim, 2, dtype=torch.float32) / self.head_dim
+        angles = torch.outer(torch.arange(config.block_size).float(), 10000.0 ** (-exponents))
+        self.register_buffer("cos", angles.cos(), persistent=False)
+        self.register_buffer("sin", angles.sin(), persistent=False)
+
+    def rotate(self, x):
+        length = x.size(-2)
+        cos, sin = self.cos[:length], self.sin[:length]
+        a, b = x[..., 0::2], x[..., 1::2]
+        return torch.stack((a * cos - b * sin, a * sin + b * cos), dim=-1).flatten(-2)
+
+    def forward(self, x):
+        batch, length, width = x.shape
+        q, k, v = (t.reshape(batch, length, self.n_head, self.head_dim).transpose(1, 2)
+                   for t in self.c_attn(x).chunk(3, dim=-1))
+        scores = self.rotate(q) @ self.rotate(k).transpose(-2, -1)
+        scores = scores / math.sqrt(self.head_dim)
+        mask = self.causal_mask[:, :, :length, :length]
+        weights = self.attn_dropout(scores.masked_fill(~mask, float("-inf")).softmax(dim=-1))
+        out = (weights @ v).transpose(1, 2).reshape(batch, length, width)
+        return self.resid_dropout(self.c_proj(out))
+
+
 class Block(nn.Module):
     def __init__(self, config):
         super().__init__()
         self.pre_norm = config.changes.pre_norm
         self.ln_1 = normalization(config)
-        self.attn = CausalSelfAttention(config)
+        self.attn = RotaryAttention(config) if config.changes.rope else CausalSelfAttention(config)
         self.ln_2 = normalization(config)
         self.mlp = SwiGLU(config) if config.changes.swiglu else MLP(config)
 
@@ -54,7 +83,7 @@ class GPT(nn.Module):
         super().__init__()
         self.config = config
         self.wte = nn.Embedding(config.vocab_size, config.n_embd)
-        self.wpe = nn.Embedding(config.block_size, config.n_embd)
+        self.wpe = None if config.changes.rope else nn.Embedding(config.block_size, config.n_embd)
         self.drop = nn.Dropout(config.dropout)
         self.blocks = nn.ModuleList([Block(config) for _ in range(config.n_layer)])
         # In a pre-norm stack the last residual sum still needs normalization.
@@ -77,8 +106,11 @@ class GPT(nn.Module):
             nn.init.zeros_(module.bias)
 
     def forward(self, idx):
-        positions = torch.arange(idx.size(1), device=idx.device)
-        x = self.drop(self.wte(idx) + self.wpe(positions))
+        x = self.wte(idx)
+        if self.wpe is not None:
+            positions = torch.arange(idx.size(1), device=idx.device)
+            x = x + self.wpe(positions)
+        x = self.drop(x)
         for block in self.blocks:
             x = block(x)
         return self.lm_head(self.ln_f(x))

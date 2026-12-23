@@ -10,6 +10,7 @@ class Refinements:
     pre_norm: bool = False
     rms_norm: bool = False
     swiglu: bool = False
+    rope: bool = False
 
 
 VARIANTS = {
@@ -17,6 +18,7 @@ VARIANTS = {
     "prenorm": Refinements(pre_norm=True),
     "rmsnorm": Refinements(rms_norm=True),
     "swiglu": Refinements(swiglu=True),
+    "rope": Refinements(rope=True),
 }
 
 
