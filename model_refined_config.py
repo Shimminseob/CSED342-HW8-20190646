@@ -1,12 +1,34 @@
-# Problem 3 (OPTIONAL): edit or extend this configuration.
-# Keep block_size=128, vocab_size=512 and at most 5M parameters.
-from dataclasses import dataclass
+"""Problem 3 variants. Checkpoints store the variant used at training time."""
+import os
+from dataclasses import dataclass, field
 
-@dataclass
-class GPTConfig:
-    vocab_size: int = 512
-    block_size: int = 128
-    n_layer: int = 6
-    n_head: int = 8
-    n_embd: int = 256
-    dropout: float = 0.1
+from model_config import GPTConfig as BaselineConfig
+
+
+@dataclass(frozen=True)
+class Refinements:
+    pre_norm: bool = False
+
+
+VARIANTS = {
+    "control": Refinements(),
+    "prenorm": Refinements(pre_norm=True),
+}
+
+
+def _training_variant():
+    return os.environ.get("HW8_VARIANT", "prenorm")
+
+
+@dataclass(frozen=True)
+class GPTConfig(BaselineConfig):
+    variant: str = field(default_factory=_training_variant)
+
+    def __post_init__(self):
+        super().__post_init__()
+        if self.variant not in VARIANTS:
+            raise ValueError(f"Unknown HW8_VARIANT {self.variant!r}. Choose from {tuple(VARIANTS)}")
+
+    @property
+    def changes(self):
+        return VARIANTS[self.variant]
